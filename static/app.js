@@ -21,6 +21,7 @@ function render(){
   $('pause').disabled=busy||!active||b?.phase==='paused';
   $('resume').disabled=busy||!active||b?.phase!=='paused';
   $('stop').disabled=busy||!active;
+  $('export').disabled=busy||active;
   if(!state)return;
   $('auth-badge').textContent=authPhases[a.phase]||a.phase;
   $('auth-message').textContent=(a.browser?`${a.browser} · `:'')+(a.uid?`账号 ${a.name||a.uid} · `:'')+a.message;

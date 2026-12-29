@@ -1,10 +1,10 @@
 # 微博本地档案 · Weibo Archive
 
-**0.1.0-beta.2** · Windows · 免安装便携版 / Python 源码版 · [MIT](LICENSE)
+**0.1.0-beta.3** · Windows · 免安装便携版 / Python 源码版 · [MIT](LICENSE)
 
 通过微博官方二维码登录，将当前账号可访问的微博、配图、普通视频及评论保存在本机，用 HTML 阅读器离线查看。备份保存文字与媒体、转发、评论父子关系，并支持中断后继续和增量更新。
 
-这是经过真实账号验证的可用初版。网页接口可能变化；评论缺口和不支持的媒体会明确保留未完成状态，不能保证恢复平台未返回的内容。
+**beta.3 新增离线档案首页。** 备份结束后，打开账号目录里的 `index.html`，可以检查评论差额、查看媒体校验结果，或跳到某条微博的评论区。已有档案可直接离线整理。
 
 ## 下载与版本选择
 
@@ -12,17 +12,39 @@
 
 | 版本 | 下载 | 是否需要安装 Python | 首次启动 |
 | --- | --- | --- | --- |
-| **Windows x64 便携版（推荐）** | [下载轻量便携 ZIP（约 49.5 MiB）](https://github.com/xtzhou25/weibo-archive/releases/download/v0.1.0-beta.2/weibo-archive-v0.1.0-beta.2-windows-x64-portable.zip) | **不需要**，自带精简 Python 运行环境；使用已安装的 Edge / Chrome | 直接启动，无需下载依赖或浏览器 |
-| 源码版 | [下载源码 ZIP](https://github.com/xtzhou25/weibo-archive/releases/download/v0.1.0-beta.2/weibo-archive-v0.1.0-beta.2-windows.zip) | 需要 Python 3.12+，推荐 3.13 | 联网安装依赖；使用已安装的 Edge / Chrome |
+| **Windows x64 便携版（推荐）** | [下载轻量便携 ZIP](https://github.com/xtzhou25/weibo-archive/releases/download/v0.1.0-beta.3/weibo-archive-v0.1.0-beta.3-windows-x64-portable.zip) | **不需要**，自带精简 Python 运行环境；使用已安装的 Edge / Chrome | 直接启动，无需下载依赖或浏览器 |
+| 源码版 | [下载源码 ZIP](https://github.com/xtzhou25/weibo-archive/releases/download/v0.1.0-beta.3/weibo-archive-v0.1.0-beta.3-windows.zip) | 需要 Python 3.12+，推荐 3.13 | 联网安装依赖；使用已安装的 Edge / Chrome |
 
-[查看 v0.1.0-beta.2 预发布及所有附件](https://github.com/xtzhou25/weibo-archive/releases/tag/v0.1.0-beta.2) · [便携包 SHA-256 校验文件](https://github.com/xtzhou25/weibo-archive/releases/download/v0.1.0-beta.2/weibo-archive-v0.1.0-beta.2-windows-x64-portable.zip.sha256)
+[查看 v0.1.0-beta.3 预发布及所有附件](https://github.com/xtzhou25/weibo-archive/releases/tag/v0.1.0-beta.3) · [便携包 SHA-256 校验文件](https://github.com/xtzhou25/weibo-archive/releases/download/v0.1.0-beta.3/weibo-archive-v0.1.0-beta.3-windows-x64-portable.zip.sha256)
 
 GitHub 的 **Code → Download ZIP** 和发布页自动生成的 **Source code** 也是源码，需要自行准备 Python 环境。免安装包的文件名以 **`windows-x64-portable.zip`** 结尾。
+
+## beta.3 更新了什么
+
+- **增量备份**会更新扫描到的完整微博正文和评论数。已标为截断的摘要不会覆盖已有正文。引用中的残缺评论会保留此前直接取得的内容和明确的回复关系。
+- **变更历史**保留本机观察到的微博和评论旧版本。只更新轮询时间、临时链接或下载进度不会产生新版本。
+- **评论核查**分别显示分页进度、本地条数与平台记录的差值，以及未确认的直接回复关系。点核查表中的日期可定位原帖。平台计数会变化，差额本身不能证明漏抓。
+- **媒体校验**以 SHA-256 建立本地清单。两种阅读器会合并同一条微博或评论内的重复媒体展示，磁盘文件和不同帖子的引用均保留。
+
+## 从 beta.1 或 beta.2 升级
+
+1. 退出旧程序，保留原目录。将新包解压到新位置，复制整个旧 `data` 目录到新程序旁边。不要让两个版本同时写同一份档案。
+2. 直接运行一次备份，或在不登录的情况下按下方命令整理副本。旧档案首次整理会在 SQLite 中增加变更表并建立首份媒体清单，无法回溯未记录的编辑。
+3. 将命令中的 `123456` 换为实际账号目录名。在解压目录打开 PowerShell，按所用版本选择其中一条命令。
+
+```powershell
+# 便携版
+.\refresh_local.bat --account-dir ".\data\accounts\123456" --full
+# 已安装依赖的源码版
+.\.venv\Scripts\python.exe refresh_local.py --account-dir ".\data\accounts\123456" --full
+```
+
+请先关闭备份程序。整理只读本地素材，会更新数据库结构、清单、索引和两个阅读器，无需联网。首次整理会读取全部已完成的媒体，耗时取决于档案大小。之后默认复用大小与修改时间未变的文件摘要，附加 `--full` 则重新计算全部摘要。遇到文件缺失、大小异常或摘要不符时会报错并保留原清单。请核对原文件与备份副本后再重试。
 
 <!-- feature-overview:v0.1.0-beta.2 -->
 ## 功能说明图
 
-真实发布版界面，截图内容为虚构演示。点击图片查看高清原图。
+下图展示 beta.2 的基础备份和阅读界面，使用虚构数据。beta.3 新增的档案首页与核查表见上文。
 
 [![Weibo Archive v0.1.0-beta.2 功能说明图](https://raw.githubusercontent.com/xtzhou25/weibo-archive/main/docs/images/weibo-archive-v0.1.0-beta.2-feature-overview.jpg)](https://raw.githubusercontent.com/xtzhou25/weibo-archive/main/docs/images/weibo-archive-v0.1.0-beta.2-feature-overview.jpg)
 <!-- /feature-overview:v0.1.0-beta.2 -->
@@ -98,7 +120,11 @@ data/
     archive.sqlite              # 数据与持久化检查点
     archive.json                # 关联结构，schema_version=2
     reader.html                 # 原版离线阅读器
-    reader-v2.html              # 启动新版阅读器后生成
+    reader-v2.html              # 九宫格阅读器
+    index.html                  # 离线档案首页和核查表
+    manifest.json               # 媒体路径、引用、摘要和重复项
+    comment-checks.json         # 需核对的评论计数、分页或关系
+    history/changes.jsonl       # 变更时间和字段索引，旧内容保存在 SQLite
     media/                     # 本地媒体及未完成的 .part
 ```
 
@@ -114,13 +140,15 @@ HTML 内嵌档案数据，媒体通过同级 `media/` 读取；直接打开 HTML
 
 - “全量”指接口允许当前账号访问并返回的内容。已删除、屏蔽、折叠或受历史可见范围限制的记录无法保证恢复。
 - 评论热度分页需要复查，不能保证每次只请求新增评论。没有直接父评论 ID 时保留未知关联，不猜测多级关系。
-- 当前真实档案曾保留 26 个未完成评论队列、25 条未知父关联；媒体失败全部恢复与评论完整性是不同指标。
+- 评论与媒体分开核查。完成媒体下载仍可能有未遍历的评论或未确认的父关联。
 - 动态照片的视频部分、HLS、直播、DRM 及未知结构尚不完整支持。
 - 增量扫描主要补充新增微博，不逐次重查所有深层旧帖的编辑与删除；源端删除不会删除本地档案。
 - 已知大小的视频可在下载前检查上限；未知大小时可能接收部分数据后才判定超限。已完成文件不会因调低上限而删除。
 - 实测环境为一台 Windows x64、Python 3.13 和一个真实账号；其他系统和账号需进一步验证。
 
 ## 网络和隐私
+
+**不要公开上传个人档案。** SQLite 中包括旧版本，阅读器 HTML 内嵌正文，清单和核查表可含账号、微博及评论标识。即使没有照片或登录文件，导出物也可能泄露隐私。
 
 登录浏览器和 HTTP 客户端显式不使用系统/环境代理。操作系统 TUN 仍可能接管连接，需要为微博/新浪域名配置 DIRECT 规则；不能保证每台电脑自动绕过 VPN。详见 [网络说明](NETWORK.md)。
 
@@ -132,6 +160,6 @@ HTML 内嵌档案数据，媒体通过同级 `media/` 读取；直接打开 HTML
 
 主程序通过 `archive/weibo_api.py` 使用项目自己的接口适配。`archive/protocol.py` 负责纯解析，`archive/transport.py` 负责 Cookie、直连和重试；`weiboutil.py` 仅保留旧函数名兼容入口。来源与许可见 [NOTICE](NOTICE.md)。
 
-依赖由 `requirements.txt` 和 `requirements.lock.txt` 固定。安装、测试及生成干净源码包的命令见 [CONTRIBUTING](CONTRIBUTING.md)。[v0.1.0-beta.1 的 GitHub Actions](https://github.com/xtzhou25/weibo-archive/actions/runs/40626302302) 已在 Windows 的 Python 3.12、3.13 上分别通过 82 项单元测试和 19 项浏览器测试。v0.1.0-beta.2 的精简运行时另在本机通过 **88 项单元测试 + 19 项系统 Edge 页面测试**；已验证系统 Edge / Chrome 启动、全新临时会话显示微博官方二维码，以及无系统 Python PATH、空浏览器缓存和中文/空格目录下的三个启动器。此次未重复真实账号扫码确认和全量备份。
+依赖版本见 [requirements.lock.txt](requirements.lock.txt)。[开发指南](CONTRIBUTING.md) 包含测试和打包命令。可在 [GitHub Actions](https://github.com/xtzhou25/weibo-archive/actions) 查看 Windows 上 Python 3.12 和 3.13 的运行结果。本次发布用虚构档案测试，未另行登录真实账号。
 
 [验证记录](VERIFICATION.md) · [更新记录](CHANGELOG.md) · [评论专项测试](LIVE_COMMENT_TEST.md) · [可见范围专项测试](LIVE_VISIBILITY_TEST.md)

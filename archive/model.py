@@ -167,6 +167,13 @@ def merge(new, old):
     if not old:
         return new
     new['text'] = new.get('text') or old.get('text', '')
+    if not new.get('created_at') and old.get('created_at'):
+        new['created_at'] = old['created_at']
+    if old.get('author'):
+        author = new.get('author') or {}
+        new['author'] = {**old['author'], **{k: v for k, v in author.items() if v}}
+    if new.get('comments_reported') is None and old.get('comments_reported') is not None:
+        new['comments_reported'] = old['comments_reported']
     items = {item['id']: item for item in old.get('media', [])}
     for item in new['media']:
         previous = items.get(item['id'])
@@ -187,6 +194,34 @@ def merge(new, old):
         elif new['repost']['id'] == old['repost']['id']:
             new['repost'] = merge(new['repost'], old['repost'])
     return new
+
+
+def merge_comment(record, old):
+    """A stripped reply reference cannot supersede a direct observation."""
+    if not old:
+        return record
+    current = merge(dict(record), old)
+    indirect = bool(record.get('referenced_only'))
+    if indirect and not old.get('referenced_only'):
+        current.pop('referenced_only', None)
+        for field in ('text', 'created_at', 'reply_to_author', 'reply_original_text'):
+            if old.get(field):
+                current[field] = old[field]
+        if old.get('author'):
+            current['author'] = {**current.get('author', {}),
+                                 **{k: v for k, v in old['author'].items() if v}}
+        if old.get('has_inline_replies'):
+            current['has_inline_replies'] = True
+    if (indirect or record.get('reply_count') is None) and old.get('reply_count') is not None:
+        current['reply_count'] = old['reply_count']
+    for field in ('reply_to_author', 'reply_original_text'):
+        if not current.get(field) and old.get(field):
+            current[field] = old[field]
+    if (old.get('parent_relation') == 'explicit' or
+            (current['parent_relation'] == 'thread_only' and old['parent_relation'] in ('root', 'nested'))):
+        for key in ('parent_id', 'parent_relation', 'root_id'):
+            current[key] = old[key]
+    return current
 
 
 def media_items(post):

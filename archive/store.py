@@ -1,9 +1,36 @@
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
-from .model import media_items, merge
+from .model import CST, media_items, merge_comment
+
+
+def _revision_fields(item):
+    """Track edits, not request timestamps, temporary URLs, or download progress."""
+    fields = {k: item.get(k) for k in ('text', 'author', 'created_at', 'parent_id',
+              'parent_relation', 'root_id', 'reply_to_author', 'reply_original_text',
+              'referenced_only', 'reply_count')}
+    fields['media'] = [m['id'] for m in item.get('media', [])]
+    fields['visibility'] = (item.get('visibility') or {}).get('type')
+    if item.get('repost'):
+        fields['repost'] = [item['repost']['id'], _revision_fields(item['repost'])]
+    return fields
+
+
+def note_revision(db, old, new, reason):
+    if not old:
+        return
+    before, after = _revision_fields(old), _revision_fields(new)
+    keys = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+    if not keys:
+        return
+    db.execute('''INSERT INTO revisions(entity,post_id,record_id,observed_at,reason,fields,previous)
+                  VALUES(?,?,?,?,?,?,?)''',
+               ('comment' if 'post_id' in new else 'post', new.get('post_id', new['id']), new['id'],
+                datetime.now(CST).isoformat(timespec='seconds'), reason, json.dumps(keys),
+                json.dumps(old, ensure_ascii=False)))
 
 
 class Store:
@@ -14,6 +41,11 @@ class Store:
         with self.connection() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS revisions(
+                    seq INTEGER PRIMARY KEY, entity TEXT NOT NULL, post_id TEXT NOT NULL,
+                    record_id TEXT NOT NULL, observed_at TEXT NOT NULL, reason TEXT NOT NULL,
+                    fields TEXT NOT NULL, previous TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS record_revisions ON revisions(entity,post_id,record_id,seq);
                 CREATE TABLE IF NOT EXISTS jobs(key TEXT PRIMARY KEY, data TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS seen(job TEXT, id TEXT, PRIMARY KEY(job,id));
                 CREATE TABLE IF NOT EXISTS totals(id INTEGER PRIMARY KEY, posts INTEGER, media INTEGER, incomplete INTEGER);
@@ -61,7 +93,9 @@ class Store:
     def save_post(self, post):
         with self.connection() as db:
             row = db.execute('SELECT data FROM posts WHERE id=?', (post['id'],)).fetchone()
-            old_media = list(media_items(json.loads(row[0]))) if row else []
+            old = json.loads(row[0]) if row else None
+            note_revision(db, old, post, 'post_update')
+            old_media = list(media_items(old)) if old else []
             new_media = list(media_items(post))
             db.execute('INSERT OR REPLACE INTO posts VALUES (?,?)', (post['id'], json.dumps(post, ensure_ascii=False)))
             done_delta = sum(item['status'] == 'done' for item in new_media) - sum(item['status'] == 'done' for item in old_media)
@@ -99,16 +133,13 @@ class Store:
         return {'posts': row[0], 'media': row[1] + comments[0], 'incomplete': row[2] + comments[1],
                 'skipped': row[3] + comments[2]}
 
-    def _write_comment(self, db, record):
+    def _write_comment(self, db, record, reason='comment_update'):
         previous = db.execute('SELECT data FROM comments WHERE post_id=? AND id=?',
                               (record['post_id'], record['id'])).fetchone()
         old = json.loads(previous[0]) if previous else None
         old_media = list(media_items(old)) if old else []
-        if old:
-            record = merge(dict(record), old)
-            if record['parent_relation'] == 'thread_only' and old.get('parent_relation') in ('explicit', 'nested', 'root'):
-                for key in ('parent_id', 'parent_relation', 'root_id'):
-                    record[key] = old[key]
+        record = merge_comment(record, old)
+        note_revision(db, old, record, reason)
         new_media = list(media_items(record))
         db.execute('INSERT OR REPLACE INTO comments(post_id,id,root_id,parent_id,data,parent_relation) VALUES(?,?,?,?,?,?)',
                    (record['post_id'], record['id'], record['root_id'], record.get('parent_id'),
@@ -133,6 +164,13 @@ class Store:
         with self.connection() as db:
             rows = db.execute('SELECT data FROM comments ORDER BY post_id,id').fetchall()
         return [json.loads(row[0]) for row in rows]
+
+    def revision_index(self):
+        with self.connection() as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute('''SELECT seq,entity,post_id,record_id,observed_at,reason,fields
+                                 FROM revisions ORDER BY seq''').fetchall()
+        return [{**dict(row), 'fields': json.loads(row['fields'])} for row in rows]
 
     def comment_job(self, post_id, kind, target_id):
         with self.connection() as db:
@@ -249,6 +287,7 @@ class Store:
                                      'parent_links_unresolved': 0, 'coverage': 'incomplete', 'errors': []})
             if job['kind'] == 'root':
                 info['state'] = job['state']
+                info['root_reported'] = job.get('reported_total')
                 info['coverage'] = 'api_exhausted' if job.get('complete') else 'incomplete'
             if job.get('error') and len(info['errors']) < 10:
                 info['errors'].append(job['error'])

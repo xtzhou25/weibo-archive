@@ -28,6 +28,16 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
     async def command(self, action, body=None, headers=None):
         return await self.client.post('/api/' + action, json=body or {}, headers=headers or {'X-CSRF-Token': self.token})
 
+    async def test_export_is_blocked_during_backup(self):
+        from asyncio import Future
+        self.engine.task = Future()
+        try:
+            response = await self.command('export')
+            self.assertEqual(response.status, 400)
+            self.assertIn('任务结束', (await response.json())['error'])
+        finally:
+            self.engine.task.cancel()
+
     async def test_csrf_host_and_origin_guards(self):
         response = await self.client.post('/api/login', json={})
         self.assertEqual(response.status, 403)

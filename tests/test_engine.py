@@ -58,6 +58,26 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pages, [1, 2])
         self.assertEqual(restarted.store.counts()['posts'], 2)
 
+    async def test_incremental_edit_does_not_replace_text_with_preview(self):
+        raw = {'id': 1, 'text_raw': 'original', 'comments_count': 1, 'visible': {'type': 0}}
+
+        def route(request):
+            if request.url.path == '/api/config':
+                return httpx.Response(200, json={'ok': 1, 'data': {'login': True, 'uid': '123'}})
+            items = [raw] if request.url.params['page'] == '1' else []
+            return httpx.Response(200, json={'data': {'list': items}})
+
+        engine = self.engine(route)
+        for update in ({}, {'text_raw': 'edited', 'comments_count': 2},
+                       {'text_raw': 'preview', 'isLongText': True, 'comments_count': 0}):
+            raw.update(update)
+            await self.run_engine(engine)
+            self.assertEqual(engine.status['phase'], 'complete')
+        post = engine.store.post('1')
+        self.assertEqual(post['text'], 'edited')
+        self.assertEqual(post['comments_reported'], 0)
+        self.assertEqual([r['fields'] for r in engine.store.revision_index()], [['text']])
+
     async def test_mobile_timeline_fallback_preserves_repost(self):
         def route(request):
             if request.url.path == '/api/config':

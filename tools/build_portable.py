@@ -88,9 +88,9 @@ def build(output, embed_zip=None):
         raise ValueError('Runtime dependencies differ from the lock file')
 
     # Explicit allowlist: no personal data, virtual environments, tests or tools.
-    for name in ('app.py', 'reader_v2.py', 'VERSION', 'LICENSE', 'README.md', 'NOTICE.md',
+    for name in ('app.py', 'reader_v2.py', 'weiboutil.py', 'VERSION', 'LICENSE', 'README.md', 'NOTICE.md',
                  'NETWORK.md', 'READER_V2.md', 'FAILED_MEDIA_RETRY.md', 'CHANGELOG.md',
-                 'requirements.txt', 'requirements.lock.txt', 'PORTABLE.md',
+                 'requirements.txt', 'requirements.lock.txt', 'PORTABLE.md', 'refresh_local.py',
                  'CONTRIBUTING.md', 'VERIFICATION.md', 'LIVE_COMMENT_TEST.md', 'LIVE_VISIBILITY_TEST.md'):
         shutil.copyfile(ROOT / name, root / name)
     for folder, extensions in (('archive', {'.py'}), ('static', {'.js', '.css', '.html'})):
@@ -135,6 +135,7 @@ exit /b 1
 '''
     for name, command in {
         'start_windows.bat': '"%~dp0runtime\\python.exe" -B -X utf8 "%~dp0app.py" %*',
+        'refresh_local.bat': '"%~dp0runtime\\python.exe" -B -X utf8 "%~dp0refresh_local.py" %*',
         'start_reader_v2.bat': '"%~dp0runtime\\python.exe" -B -X utf8 "%~dp0reader_v2.py" %*',
         'start_demo.bat': '"%~dp0runtime\\python.exe" -B -X utf8 "%~dp0reader_v2.py" --account-dir "%~dp0demo" %*',
     }.items():

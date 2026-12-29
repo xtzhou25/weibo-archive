@@ -87,11 +87,25 @@ function addGallery(parent,items){
   if(items.length>9)parent.append(node('p',`共 ${items.length} 项媒体 · 点击缩略图后可前后查看全部`,'media-count-note'));
 }
 function appendPaged(parent,items,render){let offset=0;const more=node('button','查看更多评论','comment-more');more.type='button';const append=()=>{for(const item of items.slice(offset,offset+25))parent.insertBefore(render(item),more);offset+=25;more.hidden=offset>=items.length;};more.onclick=append;parent.append(more);append();}
+function distinctMedia(items){
+  const seen=new Set();
+  return (items||[]).filter(item=>{
+    if(item.status!=='done'||!item.path)return true;
+    const key=ARCHIVE.duplicate_media?.[item.path]||item.path;
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
+}
 function commentsPanel(post){
   const comments=commentIndex.get(post.id)||[],info=post.comment_backup||{state:'not_started'};
   const details=node('details',null,'comments');
   const states={not_started:'尚未备份',pending:'待继续',partial:'部分未完成',error:'需要重试',complete:'已遍历接口返回内容'};
-  details.append(node('summary',`评论与回复（${comments.length}） · ${states[info.state]||info.state}`));
+  const delta=info.reported_delta;
+  const differs=Number.isInteger(delta)&&delta!==0;
+  const note=differs?` · 平台曾显示 ${info.reported_count} 条`:info.count_status==='unknown'?' · 平台计数未知':'';
+  details.append(node('summary',`评论与回复（${comments.length}） · ${states[info.state]||info.state}${note}`));
+  if(differs)details.append(node('p',`本地比记录的平台计数${delta>0?'少':'多'} ${Math.abs(delta)} 条。接口是否已遍历与计数是否相符分开判断，差异原因未确认。`,'comment-note'));
   if(info.parent_links_unresolved)details.append(node('p',`${info.parent_links_unresolved} 条回复未返回直接父评论标识，按所属楼中楼分组展示。`,'comment-note'));
   for(const message of info.errors||[])details.append(node('p',message,'comment-note'));
   if(!comments.length){details.append(node('p',info.state==='complete'?'当前接口未返回评论。':'评论尚未下载完成。','comment-note'));return details;}
@@ -109,7 +123,7 @@ function commentsPanel(post){
     if(comment.parent_id){const target=byId.get(comment.parent_id);item.append(node('p',target?`回复 ${target.author?.name||'未知作者'} · 评论 ${comment.parent_id}`:`回复评论 ${comment.parent_id}（原评论未由平台返回）`,'comment-reference'));}
     else if(comment.parent_relation==='thread_only')item.append(node('p',(comment.reply_to_author?`回复 @${comment.reply_to_author} · `:'')+'所属一级评论已知，直接父评论标识未由平台返回。','comment-reference'));
     if(comment.reply_original_text)item.append(node('blockquote',comment.reply_original_text,'reply-quote'));
-    item.append(node('p',comment.text||'','text'));addGallery(item,comment.media);
+    item.append(node('p',comment.text||'','text'));addGallery(item,distinctMedia(comment.media));
     const descendants=children.get(comment.id)||[];
     if(descendants.length){const replies=node('details',null,'replies');replies.append(node('summary',`展开回复（${descendants.length}）`));let loaded=false;replies.addEventListener('toggle',()=>{if(replies.open&&!loaded){loaded=true;const list=node('div');appendPaged(list,descendants,child=>render(child,next,depth+1));replies.append(list);}});item.append(replies);}
     return item;
@@ -131,7 +145,7 @@ function card(post,nested=false) {
   if(failed){const warning=node('span','本次核验失败，当前范围待确认','visibility-warning');warning.title=check.error||'';visibility.append(warning);}
   article.append(visibility);
   article.append(node('p',post.text||'','text'));
-  addGallery(article,post.media);
+  addGallery(article,distinctMedia(post.media));
   if(post.repost)article.append(card(post.repost,true));
   if(!nested)article.append(commentsPanel(post));return article;
 }
@@ -185,9 +199,9 @@ function preset(mode){
   const start=new Date(Date.parse(latest+'T00:00:00Z')-(Number(mode)-1)*86400000).toISOString().slice(0,10);
   setRange(start<earliest?earliest:start,latest,mode);
 }
-function filter(){
+function filter(exactId=null){
   const error=updateTimeControls(),query=el('search').value.trim().toLowerCase(),start=el('from').value,end=el('to').value,kind=el('kind').value;
-  matches=error?[]:ARCHIVE.posts.filter(post=>{const day=postDay(post),inRange=day?(!start||day>=start)&&(!end||day<=end):(!start&&!end)||el('include-unknown').checked;return inRange&&(!query||textOf(post).toLowerCase().includes(query))&&(!kind||allMedia(post).some(item=>item.kind===kind));});
+  matches=error?[]:ARCHIVE.posts.filter(post=>{if(typeof exactId==='string')return post.id===exactId;const day=postDay(post),inRange=day?(!start||day>=start)&&(!end||day<=end):(!start&&!end)||el('include-unknown').checked;return inRange&&(!query||post.id===query||textOf(post).toLowerCase().includes(query))&&(!kind||allMedia(post).some(item=>item.kind===kind));});
   el('summary').textContent=`账号 ${ARCHIVE.account_uid} · 共 ${ARCHIVE.posts.length} 条微博 · 当前 ${matches.length} 条`;
   el('empty').hidden=Boolean(matches.length);
   el('empty-message').textContent=error?'请先调整日期，再继续阅读。':'当前筛选条件下没有微博，可以调整时间范围、搜索词或媒体类型。';
@@ -204,7 +218,13 @@ for(const button of document.querySelectorAll('[data-time-preset]'))button.oncli
 for(const id of ['clear-dates','empty-clear-dates'])el(id).onclick=()=>preset('all');
 el('more').onclick=more;
 let savedTime=null;try{savedTime=JSON.parse(localStorage.getItem(timeStorageKey));}catch(e){}
-if(savedTime){
+const linkedPost=/^#post-([0-9]+)$/.exec(location.hash);
+if(linkedPost && ARCHIVE.posts.some(p=>p.id===linkedPost[1])){
+  el('search').value=linkedPost[1];
+  filter(linkedPost[1]);
+  const panel=el('posts').querySelector('article > details.comments');
+  if(panel)panel.open=true;
+}else if(savedTime){
   el('include-unknown').checked=Boolean(savedTime.includeUnknown);
   if(savedTime.mode==='year'&&years.has(savedTime.year))chooseYear(savedTime.year);
   else if(savedTime.mode==='month'&&months.has(savedTime.year+'-'+savedTime.month))chooseMonth(savedTime.year+'-'+savedTime.month);

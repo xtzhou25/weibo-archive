@@ -199,6 +199,7 @@ class Engine:
                     **self.store.counts())
 
     async def _run(self, config):
+        self.store = None
         self.config = config
         self.video_max_bytes = config['video_max_mb'] * 1024 ** 2
         transport = self.transport_factory(self.auth.cookies, report=self.report, gate=self.gate)
@@ -270,9 +271,9 @@ class Engine:
             await transport.close()
             if self.store:
                 try:
-                    export_archive(self.store, self.store.root.name)
-                except OSError:
-                    self.report(phase='error', message='离线阅读器导出失败，请检查磁盘空间')
+                    export_archive(self.store, self.store.root.name, finalize=True)
+                except (OSError, ValueError, KeyError) as exc:
+                    self.report(phase='error', message=f'本地清单核验或导出失败，请检查档案文件。{exc}')
 
     async def _scan(self, transport, config, uid):
         key = hashlib.sha256(json.dumps({key: config[key] for key in ('text', 'images', 'video', 'start', 'end')}, sort_keys=True).encode()).hexdigest()
@@ -320,6 +321,14 @@ class Engine:
                     existing = self.store.post(post_id)
                     if existing and selected(existing, config):
                         update_visibility(existing, raw, job['source'] + '_timeline')
+                        if type(raw.get('comments_count')) is int and raw['comments_count'] >= 0:
+                            existing['comments_reported'] = raw['comments_count']
+                        # Do not replace long text with a partial timeline preview.
+                        if config['text'] and not (raw.get('isLongText') or raw.get('is_long_text')
+                                                   or raw.get('truncated')):
+                            text = raw.get('text_raw')
+                            if isinstance(text, str) and text.strip():
+                                existing['text'] = text
                         self.store.save_post(existing)
                     continue
                 post = normalize(raw, config)

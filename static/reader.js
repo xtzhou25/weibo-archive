@@ -8,11 +8,25 @@ for(const comment of ARCHIVE.comments||[]){if(!commentIndex.has(comment.post_id)
 function textOf(post) {return [post.text,post.author?.name,post.repost?textOf(post.repost):'',...(commentIndex.get(post.id)||[]).map(comment=>[comment.text,comment.author?.name].join(' '))].join(' ');}
 function addGallery(parent,items){const gallery=node('div',null,'gallery');for(const item of items||[]){if(item.status==='done'&&safePath(item.path)){const media=node(item.kind==='video'?'video':'img');media.src=item.path;if(item.kind==='video'){media.controls=true;media.preload='none';}else{media.loading='lazy';media.alt='备份图片';}gallery.append(media);}else if(item.status==='skipped_size'){const notice=node('div',null,'unavailable skipped-video');notice.append(node('p',item.skip_reason||'视频超出设置的大小上限，已跳过本地下载'));if(/^https:\/\//i.test(item.url||'')){const link=node('a','查看原始视频（需要联网）');link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';notice.append(link);}gallery.append(notice);}else gallery.append(node('p',`未完成媒体：${item.error||item.status||'等待下载'}`,'unavailable'));}if(gallery.childNodes.length)parent.append(gallery);}
 function appendPaged(parent,items,render){let offset=0;const more=node('button','查看更多评论','comment-more');more.type='button';const append=()=>{for(const item of items.slice(offset,offset+25))parent.insertBefore(render(item),more);offset+=25;more.hidden=offset>=items.length;};more.onclick=append;parent.append(more);append();}
+function distinctMedia(items){
+  const seen=new Set();
+  return (items||[]).filter(item=>{
+    if(item.status!=='done'||!item.path)return true;
+    const key=ARCHIVE.duplicate_media?.[item.path]||item.path;
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
+}
 function commentsPanel(post){
   const comments=commentIndex.get(post.id)||[],info=post.comment_backup||{state:'not_started'};
   const details=node('details',null,'comments');
   const states={not_started:'尚未备份',pending:'待继续',partial:'部分未完成',error:'需要重试',complete:'已遍历接口返回内容'};
-  details.append(node('summary',`评论与回复（${comments.length}） · ${states[info.state]||info.state}`));
+  const delta=info.reported_delta;
+  const differs=Number.isInteger(delta)&&delta!==0;
+  const note=differs?` · 平台曾显示 ${info.reported_count} 条`:info.count_status==='unknown'?' · 平台计数未知':'';
+  details.append(node('summary',`评论与回复（${comments.length}） · ${states[info.state]||info.state}${note}`));
+  if(differs)details.append(node('p',`本地比记录的平台计数${delta>0?'少':'多'} ${Math.abs(delta)} 条。接口是否已遍历与计数是否相符分开判断，差异原因未确认。`,'comment-note'));
   if(info.parent_links_unresolved)details.append(node('p',`${info.parent_links_unresolved} 条回复未返回直接父评论标识，按所属楼中楼分组展示。`,'comment-note'));
   for(const message of info.errors||[])details.append(node('p',message,'comment-note'));
   if(!comments.length){details.append(node('p',info.state==='complete'?'当前接口未返回评论。':'评论尚未下载完成。','comment-note'));return details;}
@@ -30,7 +44,7 @@ function commentsPanel(post){
     if(comment.parent_id){const target=byId.get(comment.parent_id);item.append(node('p',target?`回复 ${target.author?.name||'未知作者'} · 评论 ${comment.parent_id}`:`回复评论 ${comment.parent_id}（原评论未由平台返回）`,'comment-reference'));}
     else if(comment.parent_relation==='thread_only')item.append(node('p',(comment.reply_to_author?`回复 @${comment.reply_to_author} · `:'')+'所属一级评论已知，直接父评论标识未由平台返回。','comment-reference'));
     if(comment.reply_original_text)item.append(node('blockquote',comment.reply_original_text,'reply-quote'));
-    item.append(node('p',comment.text||'','text'));addGallery(item,comment.media);
+    item.append(node('p',comment.text||'','text'));addGallery(item,distinctMedia(comment.media));
     const descendants=children.get(comment.id)||[];
     if(descendants.length){const replies=node('details',null,'replies');replies.append(node('summary',`展开回复（${descendants.length}）`));let loaded=false;replies.addEventListener('toggle',()=>{if(replies.open&&!loaded){loaded=true;const list=node('div');appendPaged(list,descendants,child=>render(child,next,depth+1));replies.append(list);}});item.append(replies);}
     return item;
@@ -52,7 +66,7 @@ function card(post,nested=false) {
   if(failed){const warning=node('span','本次核验失败，当前范围待确认','visibility-warning');warning.title=check.error||'';visibility.append(warning);}
   article.append(visibility);
   article.append(node('p',post.text||'','text'));
-  addGallery(article,post.media);
+  addGallery(article,distinctMedia(post.media));
   if(post.repost)article.append(card(post.repost,true));
   if(!nested)article.append(commentsPanel(post));return article;
 }

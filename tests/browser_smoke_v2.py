@@ -63,6 +63,23 @@ class ReaderV2BrowserTests(unittest.IsolatedAsyncioTestCase):
         legacy.write_bytes((self.root / 'reader.html').read_bytes())
         await self.page.goto(str(self.server.make_url('/')))
 
+    async def test_catalog_jump_is_exact_and_deduplicates_within_post(self):
+        target = self.photo_post(12, 2, 'TARGET')
+        target['comments_reported'] = 3
+        self.store.save_post(target)
+        self.photo_post(99, 1, 'MENTIONS 12')
+        export_archive(self.store, '123', finalize=True)
+        await self.page.goto((self.root / 'index.html').as_uri())
+        await self.page.locator('a[href="reader-v2.html#post-12"]').first.evaluate(
+            'a => {a.closest("details").open = true;}')
+        await self.page.locator('a[href="reader-v2.html#post-12"]').first.click()
+        await expect(self.page.locator('article')).to_have_count(1)
+        await expect(self.page.locator('article')).to_contain_text('TARGET')
+        await expect(self.page.locator('details.comments[open] .comment-note').first).to_contain_text('少 3 条')
+        await expect(self.page.locator('.media-tile')).to_have_count(1)
+        await self.page.locator('#search').fill('')
+        await expect(self.page.locator('.media-tile')).to_have_count(2)
+
     async def test_single_four_nine_and_overflow_layouts(self):
         for count, name in ((1, 'SINGLE'), (4, 'FOUR'), (9, 'NINE'), (12, 'TWELVE')):
             self.photo_post(count, count, name)
@@ -90,7 +107,7 @@ class ReaderV2BrowserTests(unittest.IsolatedAsyncioTestCase):
         await self.page.keyboard.press('Escape')
         await expect(self.page.locator('#media-viewer')).to_be_hidden()
         await expect(last_tile).to_be_focused()
-        self.assertFalse(await self.page.locator('body').evaluate('el => el.classList.contains("viewer-open")'))
+        await expect(self.page.locator('body.viewer-open')).to_have_count(0)
 
     async def test_long_image_zoom_and_mobile_layout(self):
         self.photo_post(1, 1, 'LONG', long=True)
@@ -112,7 +129,11 @@ class ReaderV2BrowserTests(unittest.IsolatedAsyncioTestCase):
             const stream=c.captureStream(5),rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'}),chunks=[];
             rec.ondataavailable=e=>chunks.push(e.data);
             const stopped=new Promise(resolve=>rec.onstop=resolve);rec.start();
-            await new Promise(resolve=>setTimeout(resolve,300));ctx.fillStyle='#ffffff';ctx.fillRect(20,20,20,20);
+            for(let i=0;i<10;i++){
+                ctx.fillStyle=i%2?'#ffffff':'#355e4d';ctx.fillRect(i*8,20,20,20);
+                stream.getVideoTracks()[0].requestFrame();
+                await new Promise(resolve=>setTimeout(resolve,100));
+            }
             await new Promise(resolve=>setTimeout(resolve,300));rec.stop();await stopped;stream.getTracks().forEach(t=>t.stop());
             return await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.readAsDataURL(new Blob(chunks,{type:'video/webm'}));});
         }''')
@@ -123,7 +144,19 @@ class ReaderV2BrowserTests(unittest.IsolatedAsyncioTestCase):
         self.store.save_post(post)
         await self.open()
         await expect(self.page.locator('.media-grid')).to_have_class('media-grid single-video')
-        await self.page.wait_for_function('document.querySelector(".media-tile video").readyState >= 1')
+        # Wait on the element, without asking the page to eval a string under CSP.
+        ready = await self.page.locator('.media-tile video').evaluate('''v => {
+            if (v.readyState >= 1) return true;
+            return new Promise(resolve => {
+                v.addEventListener("loadedmetadata", () => resolve(v.readyState >= 1), {once:true});
+                v.addEventListener("error", () => resolve(false), {once:true});
+                setTimeout(() => resolve(false), 10000);
+            });
+        }''')
+        if not ready:
+            state = await self.page.locator('.media-tile video').evaluate(
+                'v=>[v.error?.message, v.currentSrc, v.readyState, v.networkState]')
+            self.fail(f'Video metadata unavailable: {state}, encoded size: {len(encoded)}')
         self.assertTrue(await self.page.locator('.media-tile video').evaluate('v=>v.paused'))
         await self.page.locator('.media-tile').click()
         video = self.page.locator('.viewer-stage video')

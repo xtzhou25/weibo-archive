@@ -83,9 +83,14 @@ def create_app(root, auth=None, engine=None):
         elif action == 'stop':
             await engine.cancel()
         elif action == 'export':
+            if engine.active:
+                raise ValueError('请等任务结束后再更新阅读器')
             if not engine.store:
                 raise ValueError('还没有可导出的备份')
-            export_archive(engine.store, engine.store.root.name)
+            try:
+                export_archive(engine.store, engine.store.root.name, finalize=True)
+            except (OSError, KeyError) as exc:
+                raise ValueError('导出失败，请检查媒体清单、文件和写入权限') from exc
         else:
             raise web.HTTPNotFound()
         return web.json_response({'ok': True})

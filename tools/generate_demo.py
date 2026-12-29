@@ -1,6 +1,15 @@
 """Build a fictional offline example without login or network."""
 import base64
 from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
+from archive.reader_v2 import export_v2
 from archive.model import normalize, options
 from archive.store import Store
 from archive.export import export_archive
@@ -41,5 +50,19 @@ def build(root):
     return store.root / 'reader.html'
 
 
+def write_demo(destination):
+    """Export only the public example files. Keep the database in a temporary directory."""
+    with tempfile.TemporaryDirectory() as temporary:
+        demo = Path(temporary)
+        build(demo)
+        export_v2(demo)
+        files = [demo / name for name in ('archive.json', 'reader.html', 'reader-v2.html')]
+        for path in [*files, *(demo / 'media').glob('*.png')]:
+            target = destination / path.relative_to(demo)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+    return destination / 'reader-v2.html'
+
+
 if __name__ == '__main__':
-    print(build(Path(__file__).parent / 'demo'))
+    print(write_demo(ROOT / 'demo'))

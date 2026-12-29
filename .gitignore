@@ -8,6 +8,7 @@ accounts/
 .setup/
 releases/
 dist/
+/SOURCE_MANIFEST.json
 build/
 *.egg-info/
 __pycache__/

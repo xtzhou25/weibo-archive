@@ -8,4 +8,4 @@
 
 项目源码及文档采用 [MIT License](LICENSE)，文本依据 [Open Source Initiative 的 MIT 模板](https://opensource.org/license/mit)。第三方依赖通过 pip 安装，仍遵循各自分发包中的许可；其代码和浏览器二进制不打包进本项目源码发布包。
 
-本项目使用微博网页端接口进行本地只读备份，与微博官方没有隶属关系。网页接口可能变化，支持范围与实测记录见 [README](README.md) 和 [VERIFICATION](VERIFICATION.md)。
+本项目使用微博网页端接口进行本地只读备份，与微博官方没有隶属关系。网页接口可能变化，支持范围与实测记录见 [README](README.md) 和 [验证记录](docs/verification/overview.md)。

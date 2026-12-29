@@ -4,19 +4,21 @@ from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
-import shutil
-import sys
-import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+DOC_FILES = (
+    'README.md', 'NOTICE.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
+    'docs/guide/portable.md', 'docs/guide/network.md', 'docs/guide/reader.md',
+    'docs/guide/troubleshooting.md', 'docs/verification/overview.md',
+    'docs/verification/comments.md', 'docs/verification/visibility.md',
+    'docs/images/weibo-archive-v0.1.0-beta.3-feature-overview.jpg',
+)
 ROOT_FILES = (
     '.gitignore', '.gitattributes', '.python-version', 'VERSION', 'LICENSE',
-    'README.md', 'NOTICE.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'VERIFICATION.md',
-    'NETWORK.md', 'READER_V2.md', 'FAILED_MEDIA_RETRY.md', 'LIVE_COMMENT_TEST.md',
-    'LIVE_VISIBILITY_TEST.md', 'requirements.txt', 'requirements.lock.txt',
-    'app.py', 'reader_v2.py', 'demo.py', 'weiboutil.py', 'start_windows.bat',
-    'start_reader_v2.bat', 'PORTABLE.md', 'refresh_local.py',
+    'requirements.txt', 'requirements.lock.txt', 'app.py', 'reader_v2.py',
+    'weiboutil.py', 'start_windows.bat', 'start_reader_v2.bat', 'refresh_local.py',
+    *DOC_FILES,
 )
 SOURCE_TREES = {
     'archive': {'.py'}, 'static': {'.html', '.css', '.js'},
@@ -54,17 +56,11 @@ def build(output=None):
         target.write_bytes(content)
 
     # Rebuild fictional demo from source. Existing demo/ and data/ are never copied.
-    sys.path.insert(0, str(root))
-    from demo import build as build_demo
-    from archive.reader_v2 import export_v2
-    with tempfile.TemporaryDirectory() as temporary:
-        demo = Path(temporary)
-        build_demo(demo)
-        export_v2(demo)
-        for path in [demo / name for name in ('archive.json', 'reader.html', 'reader-v2.html')] + list((demo / 'media').glob('*.png')):
-            target = destination / 'demo' / path.relative_to(demo)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target)
+    if __package__:
+        from .generate_demo import write_demo
+    else:
+        from generate_demo import write_demo
+    write_demo(destination / 'demo')
 
     paths = sorted(path for path in destination.rglob('*') if path.is_file())
     manifest = {path.relative_to(destination).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()

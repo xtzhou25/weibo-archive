@@ -10,9 +10,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import urllib.request
 import zipfile
+
+if __package__:
+    from .prepare_release import DOC_FILES
+else:
+    from prepare_release import DOC_FILES
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_VERSION = '3.13.17'
@@ -88,28 +92,25 @@ def build(output, embed_zip=None):
         raise ValueError('Runtime dependencies differ from the lock file')
 
     # Explicit allowlist: no personal data, virtual environments, tests or tools.
-    for name in ('app.py', 'reader_v2.py', 'weiboutil.py', 'VERSION', 'LICENSE', 'README.md', 'NOTICE.md',
-                 'NETWORK.md', 'READER_V2.md', 'FAILED_MEDIA_RETRY.md', 'CHANGELOG.md',
-                 'requirements.txt', 'requirements.lock.txt', 'PORTABLE.md', 'refresh_local.py',
-                 'CONTRIBUTING.md', 'VERIFICATION.md', 'LIVE_COMMENT_TEST.md', 'LIVE_VISIBILITY_TEST.md'):
-        shutil.copyfile(ROOT / name, root / name)
+    for name in ('app.py', 'reader_v2.py', 'weiboutil.py', 'VERSION', 'LICENSE',
+                 'requirements.txt', 'requirements.lock.txt', 'refresh_local.py', *DOC_FILES):
+        path = ROOT / name
+        if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
+            raise ValueError('Invalid portable entry: ' + name)
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
     for folder, extensions in (('archive', {'.py'}), ('static', {'.js', '.css', '.html'})):
         for path in (ROOT / folder).rglob('*'):
             if path.is_file() and path.suffix in extensions and '__pycache__' not in path.parts:
                 target = root / path.relative_to(ROOT)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, target)
-    sys.path.insert(0, str(ROOT))
-    from demo import build as demo_build
-    from archive.reader_v2 import export_v2
-    with tempfile.TemporaryDirectory() as temporary:
-        demo = Path(temporary)
-        demo_build(demo)
-        export_v2(demo)
-        for path in [demo / name for name in ('archive.json', 'reader.html', 'reader-v2.html')] + list((demo / 'media').glob('*.png')):
-            target = root / 'demo' / path.relative_to(demo)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target)
+    if __package__:
+        from .generate_demo import write_demo
+    else:
+        from generate_demo import write_demo
+    write_demo(root / 'demo')
 
     header = '''@echo off
 setlocal EnableExtensions DisableDelayedExpansion
@@ -140,7 +141,7 @@ exit /b 1
         'start_demo.bat': '"%~dp0runtime\\python.exe" -B -X utf8 "%~dp0reader_v2.py" --account-dir "%~dp0demo" %*',
     }.items():
         (root / name).write_bytes((header + command + footer).replace('\n', '\r\n').encode('utf-8'))
-    (root / '使用说明-先读我.txt').write_text((ROOT / 'PORTABLE.md').read_text('utf-8'), encoding='utf-8-sig')
+    (root / '使用说明-先读我.txt').write_text((root / 'docs/guide/portable.md').read_text('utf-8'), encoding='utf-8-sig')
     metadata = {'version': version, 'built_at': datetime.now(timezone.utc).isoformat(),
                 'python': PYTHON_VERSION, 'python_archive_sha256': EMBED_SHA256,
                 'dependencies': dependencies, 'bundled_browsers': [],
